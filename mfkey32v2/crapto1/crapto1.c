@@ -19,6 +19,7 @@
 #include "bucketsort.h"
 
 #include <stdlib.h>
+#include <string.h>
 #include "parity.h"
 
 #if !defined LOWMEM && defined __GNUC__
@@ -135,6 +136,11 @@ struct Crypto1State *lfsr_recovery32(uint32_t ks2, uint32_t in) {
     uint32_t *even_head = 0, *even_tail = 0, eks = 0;
     int i;
 
+    // memory for out of place bucket_sort. Zeroed before anything can fail,
+    // because every failure frees all of it.
+    bucket_array_t bucket;
+    memset(bucket, 0, sizeof(bucket));
+
     // split the keystream into an odd and even part
     for (i = 31; i >= 0; i -= 2)
         oks = oks << 1 | BEBIT(ks2, i);
@@ -152,13 +158,14 @@ struct Crypto1State *lfsr_recovery32(uint32_t ks2, uint32_t in) {
 
     statelist->odd = statelist->even = 0;
 
-    // allocate memory for out of place bucket_sort
-    bucket_array_t bucket;
-
     for (i = 0; i < 2; i++) {
         for (uint32_t j = 0; j <= 0xff; j++) {
             bucket[i][j].head = calloc(1, sizeof(uint32_t) << 14);
             if (!bucket[i][j].head) {
+                // NULL, as for the allocations above: the empty list it would
+                // otherwise return reads as a keystream with no candidates.
+                free(statelist);
+                statelist = 0;
                 goto out;
             }
         }
